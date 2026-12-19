@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>クリスマス記念写真館 | かつをぶし商店</title>
+<style>
+:root{color-scheme:dark;--gold:#efd49a;--ink:#f8f3e8;--muted:#b8c2d3;--panel:#152238;--border:#46536a}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top,#243b63,#0b1425 70%);color:var(--ink);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Yu Gothic",Meiryo,sans-serif;line-height:1.5}
+main{max-width:920px;margin:auto;padding:24px 16px 40px}header{text-align:center;margin-bottom:20px}header p{color:var(--gold);margin:0;font-size:.9rem;letter-spacing:.08em}h1{font-family:Georgia,"Yu Mincho",serif;font-size:clamp(1.5rem,6vw,2.5rem);margin:.25em 0;color:#fff0ce}header small{color:var(--muted)}
+.stage{border:1px solid #b89a64;border-radius:12px;overflow:hidden;background:#0a1425;box-shadow:0 12px 36px #0005;position:relative}
+canvas{display:block;width:100%;height:auto;touch-action:pan-y;aspect-ratio:auto}canvas.drag{touch-action:none;cursor:grab}canvas.drag:active{cursor:grabbing}
+.caption{background:#111b2d;text-align:center;padding:12px;color:var(--gold);font-weight:600}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+button,.file{font:inherit;font-weight:650;text-align:center;padding:12px 14px;border-radius:8px;border:1px solid var(--border);background:#26354a;color:var(--ink);cursor:pointer;min-height:48px;display:flex;align-items:center;justify-content:center}
+button.primary{background:var(--gold);color:#1b2434;border-color:var(--gold)}button:disabled,.file:has(input:disabled){opacity:.45;cursor:not-allowed}button:focus-visible,.file:focus-within,select:focus-visible,input:focus-visible{outline:3px solid #f7ce78;outline-offset:3px}
+.file{position:relative}.file input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.controls{padding:16px;background:var(--panel);border:1px solid #3d4e66;border-radius:12px}h2{font-size:1.05rem;margin:0 0 12px;color:var(--gold)}.range{display:grid;grid-template-columns:5em 1fr 4em;align-items:center;gap:10px;margin:12px 0}.range output{text-align:right;font-variant-numeric:tabular-nums;font-size:.85rem;color:var(--muted)}input[type=range]{width:100%;accent-color:var(--gold);min-width:0}select{font:inherit;color:var(--ink);background:#26354a;border:1px solid var(--border);border-radius:6px;padding:8px;max-width:100%}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.secondary{padding:8px 12px;min-height:42px}
+#save{width:100%;margin-top:14px}#status{min-height:1.5em;color:var(--muted);font-size:.9rem;margin:12px 0;overflow-wrap:anywhere}.note{font-size:.85rem;color:var(--muted);margin:12px 0 0}footer{margin-top:24px;text-align:center;color:var(--muted);font-size:.8rem}[hidden]{display:none!important}
+@media(max-width:440px){main{padding:18px 10px 28px}.actions{gap:8px}button,.file{padding:11px 8px;font-size:.94rem}.range{grid-template-columns:4em 1fr 3em;gap:6px}.controls{padding:12px}}
+</style>
+</head>
+<body>
+<main>
+<header><p>かつをぶし商店 クリスマス in 横丁</p><h1>クリスマス記念写真館</h1><small>今日は、誰がお迎えするでしょう？</small></header>
+<section class="stage" aria-label="記念写真プレビュー">
+<canvas id="canvas" width="1536" height="1152" aria-label="合成写真。写真をドラッグして位置を調整できます。"></canvas>
+<div class="caption" id="partner" aria-live="polite">お迎えの準備中…</div>
+</section>
+<div class="actions">
+<button id="draw" class="primary">お相手を抽選</button>
+<label class="file">自分の写真を選ぶ<input id="file" type="file" accept="image/*" aria-label="自分の写真を選ぶ"></label>
+</div>
+<section class="controls" id="controls" hidden>
+<h2>写真の調整</h2>
+<div class="range"><label for="x">左右</label><input id="x" type="range" min="-100" max="200" value="50"><output id="xout">50%</output></div>
+<div class="range"><label for="y">上下</label><input id="y" type="range" min="-100" max="200" value="58"><output id="yout">58%</output></div>
+<div class="range"><label for="size">大きさ</label><input id="size" type="range" min="5" max="300" value="68"><output id="sizeout">68%</output></div>
+<div class="row"><label for="shape">写真の形</label><select id="shape"><option value="original">そのまま（透過PNG対応）</option><option value="ellipse">楕円</option></select></div>
+<div class="actions"><button class="secondary" id="reset">位置を戻す</button><button class="secondary" id="remove">写真を外す</button></div>
+<p class="note">写真はプレビュー上でも指で動かせます。背景を切り抜いたPNGなら、より自然に合成できます。</p>
+</section>
+<button id="save" class="primary" disabled>記念写真をPNGで保存</button>
+<p id="status" role="status" aria-live="polite"></p>
+<p class="note">選んだ写真はこの端末内だけで合成します。写真をサーバーに送信する処理はありません。</p>
+<footer>かつをぶし商店・異世界分室</footer>
+</main>
+<script>
+"use strict";
+const portraits=[
+ {name:"久世 文吾",file:"bungo-photo.png"},
+ {name:"葛生 岳",file:"gaku-photo.png"},
+ {name:"久世 理一",file:"riichi-photo.png"},
+ {name:"雨宮 栞",file:"shiori-photo.png"},
+ {name:"榊 修平",file:"shuhei-photo.png"},
+ {name:"葛生 武士",file:"takeshi-photo.png"},
+ {name:"特別枠：葛生 武士 ＆ 雨宮 栞",file:"special-photo.png",special:true}
+];
+const $=id=>document.getElementById(id);
+const canvas=$("canvas"), ctx=canvas.getContext("2d");
+let current=null,background=null,guest=null,photoEpoch=0,drawEpoch=0,drag=null;
+const inputs=["x","y","size","shape"].map($);
+function message(s){$("status").textContent=s}
+function load(url){return new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(Error("image load"));im.src=url;});}
+function defaults(){
+ $("x").value=50;$("y").value=current?.special?65:58;$("size").value=current?.special?100:68;
+ $("shape").value="original";render();
+}
+function guestRect(){
+ const w=canvas.width,h=canvas.height;
+ const base=Math.min(h, w*guest.naturalHeight/guest.naturalWidth);
+ const gh=base*Number($("size").value)/100,gw=gh*guest.naturalWidth/guest.naturalHeight;
+ return {x:w*Number($("x").value)/100-gw/2,y:h*Number($("y").value)/100-gh/2,w:gw,h:gh};
+}
+function drawGuest(){
+ if(!guest)return;
+ const r=guestRect();ctx.save();
+ if($("shape").value==="ellipse"){ctx.beginPath();ctx.ellipse(r.x+r.w/2,r.y+r.h/2,r.w/2,r.h/2,0,0,Math.PI*2);ctx.clip();}
+ ctx.drawImage(guest,r.x,r.y,r.w,r.h);ctx.restore();
+}
+function render(){
+ for(const id of ["x","y","size"])$(id+"out").value=$(id).value+"%";
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ ctx.fillStyle="#172740";ctx.fillRect(0,0,canvas.width,canvas.height);
+ if(!background){$("save").disabled=true;return}
+ if(current.special){drawGuest();ctx.drawImage(background,0,0,canvas.width,canvas.height)}
+ else {ctx.drawImage(background,0,0,canvas.width,canvas.height);drawGuest()}
+ $("save").disabled=!guest;
+}
+async function draw(){
+ const epoch=++drawEpoch;
+ const previous=current;
+ // All seven options have the same probability, including the special frame.
+ current=portraits[Math.floor(Math.random()*portraits.length)];
+ background=null;$("draw").disabled=true;$("save").disabled=true;
+ $("partner").textContent="お迎えの準備中…";render();
+ try{
+   const img=await load(current.file);
+   if(epoch!==drawEpoch)return;
+   background=img;canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+   $("partner").textContent=current.name;
+   if(!previous||Boolean(previous.special)!==Boolean(current.special))defaults();else render();
+   message(current.special?"特別枠です！ 中央に写真を合わせてください。":"");
+ }catch(e){
+   if(epoch!==drawEpoch)return;
+   $("partner").textContent="画像を読み込めませんでした";
+   message("画像ファイルを確認してください："+current.file);background=null;render();
+ }finally{if(epoch===drawEpoch)$("draw").disabled=false}
+}
+$("draw").addEventListener("click",draw);
+$("file").addEventListener("change",async e=>{
+ const f=e.target.files?.[0];e.target.value="";if(!f)return;
+ const epoch=++photoEpoch;
+ const u=URL.createObjectURL(f);
+ try{
+   const im=await load(u);if(epoch!==photoEpoch)return;
+   guest=im;$("controls").hidden=false;canvas.classList.add("drag");defaults();message("写真を選びました。位置と大きさを調整できます。");
+ }catch(e){if(epoch===photoEpoch)message("この写真を読み込めません。JPEG、PNG、WebPなどの画像を選んでください。")}
+ finally{URL.revokeObjectURL(u)}
+});
+for(const el of inputs)el.addEventListener("input",render);
+$("reset").addEventListener("click",defaults);
+$("remove").addEventListener("click",()=>{photoEpoch++;guest=null;$("controls").hidden=true;canvas.classList.remove("drag");render();message("写真を外しました。")});
+canvas.addEventListener("pointerdown",e=>{
+ if(!guest||!background||drag||e.button!==0)return;
+ drag={id:e.pointerId,x:e.clientX,y:e.clientY,startX:Number($("x").value),startY:Number($("y").value)};
+ canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointermove",e=>{
+ if(!drag||drag.id!==e.pointerId)return;
+ const r=canvas.getBoundingClientRect();
+ $("x").value=Math.round(drag.startX+100*(e.clientX-drag.x)/r.width);
+ $("y").value=Math.round(drag.startY+100*(e.clientY-drag.y)/r.height);render();
+});
+function stop(e){if(drag?.id===e.pointerId){drag=null;if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId)}}
+canvas.addEventListener("pointerup",stop);canvas.addEventListener("pointercancel",stop);canvas.addEventListener("lostpointercapture",stop);
+$("save").addEventListener("click",()=>{
+ if(!background||!guest)return;const fileName="christmas-"+current.file.replace("-photo.png","")+".png";
+ try{canvas.toBlob(blob=>{
+ if(!blob){message("保存できませんでした。もう一度お試しください。");return}
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download=fileName;document.body.append(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),60000);message("保存を開始しました。端末のダウンロード先を確認してください。");
+ },"image/png")}catch(e){message("保存できませんでした。ブラウザで開き直してお試しください。")}
+});
+draw();
+</script>
+</body>
+</html>
